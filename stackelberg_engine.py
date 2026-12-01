@@ -11,7 +11,6 @@ def architect_best_response(
     Follower (Architect) observes PM's release package and system_health,
     routing tasks into Auto-Approved, PM Sign-off, Architect Sign-off, or Deferred.
     """
-    # Dynamic auto-approval threshold based on current state S_t
     if system_health >= 75:
         theta_auto = 3
     elif system_health >= 55:
@@ -26,7 +25,6 @@ def architect_best_response(
         "deferred_to_next_release": [],
     }
 
-    # Sort high-risk tasks by urgency/value so Architect prioritizes critical compliance/business items
     high_risk_queue = []
 
     for task in selected_tasks:
@@ -41,7 +39,6 @@ def architect_best_response(
         else:
             high_risk_queue.append(task)
 
-    # Architect allocates limited manual review bandwidth
     high_risk_queue.sort(key=lambda x: (x["type"] == "compliance_sec", x["business_value"]), reverse=True)
     for idx, task in enumerate(high_risk_queue):
         if idx < max_arch_reviews or task["type"] == "compliance_sec":
@@ -49,7 +46,6 @@ def architect_best_response(
         else:
             decisions["deferred_to_next_release"].append(task)
 
-    # Calculate Architect expected payoff
     approved_all = decisions["auto_approved"] + decisions["pm_signoff_required"] + decisions["arch_signoff_required"]
     residual_risk = sum(max(0, (t["arch_risk"] - (2 if t["has_mitigation"] else 0))) for t in approved_all)
     review_fatigue = len(decisions["arch_signoff_required"]) * 2.5
@@ -76,23 +72,20 @@ def pm_leader_optimization(
     for strat in strategies:
         tasks_pool = copy.deepcopy(candidate_tasks)
 
-        # Sort tasks according to PM strategy
         if strat == "aggressive_velocity":
             tasks_pool.sort(key=lambda t: (t["type"] in ["urgent_mgmt", "compliance_sec"], t["business_value"]), reverse=True)
         elif strat == "balanced_stackelberg":
-            # Anticipates Architect: prioritizes value/effort + includes tech_debt when health < 80
             tasks_pool.sort(
                 key=lambda t: (
                     t["type"] in ["urgent_mgmt", "compliance_sec"],
-                    t["type"] == "tech_debt" and system_health < 80,
+                    t["type"] in ["tech_debt", "infra_automation"] and system_health < 85,
                     t["business_value"] / max(1, t["effort_points"])
                 ),
                 reverse=True
             )
-        else:  # conservative_health
+        else:
             tasks_pool.sort(key=lambda t: (t["type"] in ["compliance_sec", "tech_debt", "infra_automation"], -t["arch_risk"]), reverse=True)
 
-        # Pack release within sprint capacity
         selected = []
         used_points = 0
         for t in tasks_pool:
@@ -100,7 +93,6 @@ def pm_leader_optimization(
                 selected.append(t)
                 used_points += t["effort_points"]
 
-        # PM allocates mitigation budget (e.g., adding tests/ADR) to high-risk items
         mitigations_used = 0
         if strat in ["balanced_stackelberg", "conservative_health"]:
             for t in sorted(selected, key=lambda x: x["arch_risk"], reverse=True):
@@ -108,10 +100,8 @@ def pm_leader_optimization(
                     t["has_mitigation"] = True
                     mitigations_used += 1
 
-        # Simulate Architect's Follower response
         decisions, arch_payoff = architect_best_response(selected, system_health, max_arch_reviews)
 
-        # Compute PM Payoff: Auto-approved gives 100% value; manual sign-offs lose 15% to review delay
         val_auto = sum(t["business_value"] for t in decisions["auto_approved"])
         val_manual = 0.85 * sum(t["business_value"] for t in (decisions["pm_signoff_required"] + decisions["arch_signoff_required"]))
         defer_penalty = 3.0 * len(decisions["deferred_to_next_release"])
@@ -147,16 +137,14 @@ def transition_markov_state(
     for t in approved_tasks:
         risk = t["arch_risk"]
         if risk < 0:
-            # Tech debt / automation improves architecture health
-            health_delta += abs(risk) * 1.2
+            health_delta += abs(risk) * 2.5
         elif risk > 3:
             if t["has_mitigation"]:
-                health_delta -= (risk - 3) * 0.4
+                health_delta -= (risk - 3) * 0.15
             else:
-                health_delta -= (risk - 2) * 1.0
+                health_delta -= (risk - 2) * 1.1
                 unmitigated_risk += risk
 
-    # Stochastic production incident check (Markov uncertainty)
     incident_prob = min(0.45, unmitigated_risk * 0.025)
     incident_occurred = rand.random() < incident_prob
     if incident_occurred:
