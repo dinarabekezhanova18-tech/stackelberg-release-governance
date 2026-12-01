@@ -138,11 +138,11 @@ with tab2:
 
 # --- TAB 3: 30-RELEASE EXPERIMENT ---
 with tab3:
-    st.subheader("Multi-Release Experiment: Stackelberg vs. Rigid vs. Myopic Agile")
+    st.subheader("Multi-Release Experiment: Stackelberg vs. Rigid vs. Uncoordinated Agile")
     num_releases = st.slider("Number of Simulated Releases", 10, 50, 30)
 
     if st.button("Run Comparative Simulation"):
-        modes = ["Stackelberg Governance", "Rigid Governance", "Myopic Agile"]
+        modes = ["Stackelberg Governance", "Rigid Governance", "Uncoordinated Agile"]
         history = {m: {"health": [], "auto_rate": [], "cum_value": []} for m in modes}
 
         for mode in modes:
@@ -169,7 +169,7 @@ with tab3:
                         else:
                             decs["deferred_to_next_release"].append(t)
                 else:
-                    # Baseline 2: Myopic Agile (PM pushes max value without mitigation)
+                    # Baseline 2: Uncoordinated Agile (PM pushes max value without mitigation)
                     selected = sorted(tasks, key=lambda x: x["business_value"], reverse=True)[:7]
                     decs, _ = architect_best_response(selected, health, max_arch_reviews=max_arch_reviews)
 
